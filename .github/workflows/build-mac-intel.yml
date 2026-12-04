@@ -1,0 +1,86 @@
+name: Crea DMG per Mac Intel
+
+# Parte quando si pubblica un tag (es. v3.8), a mano dalla scheda Actions,
+# oppure quando si modifica questo file. Il DMG viene aggiunto alla Release del tag
+# (o alla v3.7 se non è partito da un tag).
+on:
+  push:
+    tags: ["v*"]
+    branches: [main]
+    paths: [".github/workflows/build-mac-intel.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  mac-intel:
+    runs-on: macos-15-intel
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Dipendenze (PyTorch 2.2.2 è l'ultima versione per Mac Intel)
+        run: |
+          python -m pip install --upgrade pip
+          pip install "torch==2.2.2" "numpy<2"
+          pip install -r requirements.txt pyinstaller static-ffmpeg "torch==2.2.2" "numpy<2"
+          python -c "import platform, torch; print(platform.machine(), torch.__version__)"
+      - name: Scarica ffmpeg e ffprobe
+        run: |
+          python -c "import static_ffmpeg.run as r, shutil, os; f,p=r.get_or_fetch_platform_executables_else_raise(); os.makedirs('ffbin',exist_ok=True); shutil.copy(f,'ffbin'); shutil.copy(p,'ffbin'); print(os.listdir('ffbin'))"
+      - name: Compila
+        run: |
+          pyinstaller --noconfirm --onedir --console --name SirJoeKaraoke \
+            --add-data "static:static" \
+            --collect-data whisper --collect-data stable_whisper --collect-submodules stable_whisper \
+            --collect-all demucs_infer --collect-all yt_dlp \
+            --hidden-import tiktoken_ext.openai_public --hidden-import tiktoken_ext \
+            run_app.py
+          mkdir -p dist/SirJoeKaraoke/bin
+          cp ffbin/* dist/SirJoeKaraoke/bin/
+          cp README.md dist/SirJoeKaraoke/LEGGIMI.md
+          cat > dist/SirJoeKaraoke/Avvia-SirJoe.command <<'EOF'
+          #!/bin/bash
+          cd "$(dirname "$0")"
+          xattr -dr com.apple.quarantine . 2>/dev/null
+          ./SirJoeKaraoke
+          EOF
+          chmod +x dist/SirJoeKaraoke/Avvia-SirJoe.command dist/SirJoeKaraoke/SirJoeKaraoke dist/SirJoeKaraoke/bin/*
+      - name: Prova di avvio
+        run: |
+          cd dist/SirJoeKaraoke
+          (./SirJoeKaraoke > out.log 2>&1 &)
+          for i in $(seq 1 60); do curl -sf http://127.0.0.1:8000/api/selftest && exit 0; sleep 3; done
+          cat out.log; exit 1
+      - name: Crea il DMG
+        run: |
+          pkill -f SirJoeKaraoke || true
+          rm -f dist/SirJoeKaraoke/out.log
+          mkdir -p dmg
+          cp -R dist/SirJoeKaraoke dmg/
+          ln -s /Applications dmg/Applicazioni
+          cat > dmg/COME-SI-INSTALLA.txt <<'EOF'
+          SirJoe's Karaoke Syncro Songs - Mac Intel
+
+          1. Trascina la cartella "SirJoeKaraoke" su "Applicazioni" (o dove preferisci).
+          2. Apri la cartella e fai CLIC DESTRO su "Avvia-SirJoe.command" -> Apri -> Apri.
+             (Solo la prima volta; poi basta il doppio clic.)
+          3. Si apre il Terminale e poi il browser con l'app.
+             Lascia aperto il Terminale finché usi l'app.
+
+          Per scaricare da YouTube serve anche Deno (brew install deno).
+          EOF
+          hdiutil create -volname "SirJoe Karaoke" -srcfolder dmg -ov -format UDZO SirJoeKaraoke-Mac-Intel.dmg
+          ls -lh SirJoeKaraoke-Mac-Intel.dmg
+      - uses: actions/upload-artifact@v4
+        with:
+          name: SirJoeKaraoke-Mac-Intel
+          path: SirJoeKaraoke-Mac-Intel.dmg
+          retention-days: 7
+      - name: Aggiungi alla Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ startsWith(github.ref, 'refs/tags/v') && github.ref_name || 'v3.7' }}
+          files: SirJoeKaraoke-Mac-Intel.dmg
