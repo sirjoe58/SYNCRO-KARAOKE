@@ -15,7 +15,7 @@ if ! python -c "import uvicorn, torch, stable_whisper, demucs_infer, yt_dlp" 2>/
   pip install -U pip
   if [ "$(uname -m)" = "x86_64" ]; then
     # Mac Intel: PyTorch 2.2.2 è l'ultima versione disponibile
-    pip install "torch==2.2.2" "numpy<2" && pip install -r requirements.txt "torch==2.2.2" "numpy<2"
+    pip install --only-binary=:all: --no-binary=openai-whisper,stable-ts -r requirements-mac-intel.txt
   else
     pip install torch && pip install -r requirements.txt
   fi || { echo "Installazione non riuscita: controlla la connessione e riprova."; read -n 1 -s -r -p "Premi un tasto per chiudere"; exit 1; }

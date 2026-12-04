@@ -24,8 +24,7 @@ jobs:
       - name: Dipendenze (PyTorch 2.2.2 è l'ultima versione per Mac Intel)
         run: |
           python -m pip install --upgrade pip
-          pip install "torch==2.2.2" "numpy<2"
-          pip install -r requirements.txt pyinstaller static-ffmpeg "torch==2.2.2" "numpy<2"
+          pip install --only-binary=:all: --no-binary=openai-whisper,stable-ts -r requirements-mac-intel.txt
           python -c "import platform, torch; print(platform.machine(), torch.__version__)"
       - name: Scarica ffmpeg e ffprobe
         run: |
